@@ -4,6 +4,7 @@ from pysat.card import CardEnc, EncType
 from pysat.solvers import Solver
 
 UNRESOLVED = object()
+PREPARATION_CONFLICT_LIMIT = 10_000
 
 
 def bits(mask):
@@ -296,7 +297,10 @@ class BundleSearch:
         # An inconclusive scan-time probe leaves the ordinary search available.
         signature = query_signature(closing, prior)
         if signature not in self.prepared:
-            result = self.find(closing, prior, {}, len(self.names) - len(prior), effort=600)
+            # Resolve harder negative cases ahead of planning. If the bound is
+            # reached, the exact request-time search still applies.
+            result = self.find(closing, prior, {}, len(self.names) - len(prior),
+                               effort=PREPARATION_CONFLICT_LIMIT)
             if result is not UNRESOLVED:
                 if len(self.prepared) == 8:
                     self.prepared.pop(next(iter(self.prepared)))
