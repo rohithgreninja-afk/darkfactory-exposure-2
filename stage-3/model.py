@@ -1,8 +1,9 @@
 import re
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from versions import ECOSYSTEMS, in_range, version
 from dependency_plan import plan_with_requirements
+from bundle_search import BundleSearch
 
 
 ID = re.compile(r"[A-Za-z0-9_.:\-]{1,64}")
@@ -232,6 +233,8 @@ class Fleet:
         self.plans = set()
         self.retries = {}
         self.release_indexes = {}
+        self.release_revisions = defaultdict(int)
+        self.dependency_indexes = OrderedDict()
         self.summaries = {}
         self.history_floor = 0
         if config is not None:
@@ -324,7 +327,24 @@ class Fleet:
                 pending.extend(edges[package])
         return paths
 
-    def apply(self, action, ident, body, saved_plan=None, caller=None):
+    def dependency_search(self, signature):
+        key = tuple((package, order, self.release_revisions[package]) for package, order in signature)
+        if key not in self.dependency_indexes:
+            self.dependency_indexes[key] = BundleSearch(self, signature)
+            if len(self.dependency_indexes) > 300:
+                self.dependency_indexes.popitem(last=False)
+        self.dependency_indexes.move_to_end(key)
+        return self.dependency_indexes[key]
+
+    def warm_dependency_search(self, ident):
+        inventory = self.inventory[ident]
+        if inventory and self.requirements:
+            signature = tuple(sorted((package, order) for package, (_, order) in inventory.items()))
+            search = self.dependency_search(signature)
+            if search.solver is None:
+                search.make_solver()
+
+    def apply(self, action, ident, body, saved_plan=None, caller=None, prepare=True):
         day = body["day"]
         if day < self.day:
             conflict("stale_time", "The request day precedes the latest accepted day.")
@@ -341,6 +361,7 @@ class Fleet:
                     for item in requirements
                 )
             self.release_indexes.pop(package, None)
+            self.release_revisions[package] += 1
             result = 201, {"release": {**body, "ecosystem": package[0], "requires": requirements}}
         elif action == "yank":
             package = package_key(body)
@@ -352,6 +373,7 @@ class Fleet:
                 conflict("already_yanked", "The release was already yanked.")
             self.yanked[package].add(ordering)
             self.release_indexes.pop(package, None)
+            self.release_revisions[package] += 1
             result = 200, {"yank": {**body, "ecosystem": package[0], "version": release}}
         elif action == "freeze":
             deployment_id = body["deployment_id"]
@@ -403,6 +425,8 @@ class Fleet:
             self.deployments[ident] = {**self.deployments[ident], "last_scan_day": day,
                                        "packages": records}
             self.record_deployment(ident, day)
+            if prepare:
+                self.warm_dependency_search(ident)
             result = 200, {"deployment": self.deployments[ident]}
         elif action == "change":
             changes = {key: value for key, value in body.items() if key != "day"}

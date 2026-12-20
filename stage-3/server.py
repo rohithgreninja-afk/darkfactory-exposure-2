@@ -81,7 +81,7 @@ def path_resource(fleet, action, ident, caller):
 
 def apply_event(fleet, caller, action, ident, body, saved=None):
     try:
-        return fleet.apply(action, ident, body, saved, caller)
+        return fleet.apply(action, ident, body, saved, caller, prepare=False)
     except Failure as error:
         return error.status, error.response
 
@@ -258,6 +258,8 @@ class Store:
             raise
         self.events.append(event)
         fleet.retries[caller, key] = (path, canonical, status, response)
+        if action == "scan" and status == 200:
+            fleet.warm_dependency_search(ident)
         return status, response
 
     def read(self, action, ident, caller, query):
