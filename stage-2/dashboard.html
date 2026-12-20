@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Exposure dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="page-width masthead-inner">
+      <a class="brand" href="/dashboard" aria-label="Exposure dashboard home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Exposure</span>
+      </a>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="page-width intro-content">
+        <h1>Exposure dashboard</h1>
+        <p>Track fleet risk and review open advisories across your deployments.</p>
+      </div>
+    </section>
+    <div class="page-width dashboard">
+      <section class="access-panel" aria-label="Dashboard access">
+        <form class="access-form" id="access-form">
+          <div class="token-group">
+            <label for="ops-token">Operations token</label>
+            <input id="ops-token" data-testid="dashboard-token" type="text"
+                   placeholder="Enter your ops token" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="primary" data-testid="dashboard-open">Open dashboard</button>
+          <button type="button" class="secondary" data-testid="dashboard-refresh" disabled>Refresh</button>
+        </form>
+        <p class="error" data-testid="dashboard-error" role="alert" hidden></p>
+        <p class="error" id="connection-error" role="alert" hidden></p>
+      </section>
+      <p class="notice" id="dashboard-status" role="status" aria-live="polite"></p>
+      <div id="fleet" hidden>
+        <section aria-labelledby="summary-title">
+          <h2 id="summary-title">Fleet overview</h2>
+          <dl class="metrics">
+            <div class="metric"><dt>Day</dt><dd data-testid="summary-day"></dd></div>
+            <div class="metric"><dt>Open exposures</dt><dd data-testid="summary-open-exposures"></dd></div>
+            <div class="metric"><dt>Overdue</dt><dd data-testid="summary-overdue"></dd></div>
+            <div class="metric"><dt>Exploited</dt><dd data-testid="summary-exploited-open"></dd></div>
+            <div class="metric metric-risk"><dt>Fleet risk</dt><dd data-testid="summary-risk"></dd></div>
+          </dl>
+        </section>
+        <section class="exposures-panel" aria-labelledby="exposures-title">
+          <div class="exposures-header">
+            <h2 id="exposures-title">Open exposures</h2>
+            <div class="filter">
+              <label for="ecosystem">Ecosystem</label>
+              <select id="ecosystem" data-testid="exposures-ecosystem">
+                <option value="">All ecosystems</option>
+                <option value="plain">Plain</option>
+                <option value="wren">Wren</option>
+                <option value="heron">Heron</option>
+                <option value="crane">Crane</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="exposure-table" aria-labelledby="exposures-title">
+              <thead>
+                <tr>
+                  <th scope="col">Deployment</th>
+                  <th scope="col">Advisory</th>
+                  <th scope="col">Package</th>
+                  <th scope="col">Version</th>
+                  <th scope="col">Fix by day</th>
+                  <th scope="col">State</th>
+                </tr>
+              </thead>
+              <tbody data-testid="exposures"></tbody>
+            </table>
+            <p class="empty" id="empty-exposures" hidden></p>
+          </div>
+          <p class="table-note" id="exposure-count" aria-live="polite"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
