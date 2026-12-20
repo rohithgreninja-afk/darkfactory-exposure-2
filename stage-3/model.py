@@ -2,7 +2,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict, defaultdict
 from versions import ECOSYSTEMS, in_range, version
-from dependency_plan import plan_with_requirements
+from dependency_plan import plan_with_requirements, prepare_deployment_plan
 from bundle_search import BundleSearch
 
 
@@ -336,13 +336,14 @@ class Fleet:
         self.dependency_indexes.move_to_end(key)
         return self.dependency_indexes[key]
 
-    def warm_dependency_search(self, ident):
+    def warm_dependency_search(self, ident, day=None):
         inventory = self.inventory[ident]
         if inventory and self.requirements:
             signature = tuple(sorted((package, order) for package, (_, order) in inventory.items()))
             search = self.dependency_search(signature)
             if search.solver is None:
                 search.make_solver()
+            prepare_deployment_plan(self, ident, self.day if day is None else day, search, weight)
 
     def apply(self, action, ident, body, saved_plan=None, caller=None, prepare=True):
         day = body["day"]
@@ -426,7 +427,7 @@ class Fleet:
                                        "packages": records}
             self.record_deployment(ident, day)
             if prepare:
-                self.warm_dependency_search(ident)
+                self.warm_dependency_search(ident, day)
             result = 200, {"deployment": self.deployments[ident]}
         elif action == "change":
             changes = {key: value for key, value in body.items() if key != "day"}

@@ -3,6 +3,8 @@ from collections import defaultdict, deque
 from pysat.card import CardEnc, EncType
 from pysat.solvers import Solver
 
+UNRESOLVED = object()
+
 
 def bits(mask):
     while mask:
@@ -16,6 +18,11 @@ def interval(orders, bounds):
     start = 0 if lower is None else bisect_left(orders, lower)
     stop = len(orders) if upper is None else bisect_left(orders, upper)
     return (1 << stop) - (1 << start)
+
+
+def query_signature(closing, prior):
+    return (tuple(sorted(prior.items())),
+            tuple(sorted((key, tuple(values)) for key, values in closing.items())))
 
 
 class BundleSearch:
@@ -56,6 +63,7 @@ class BundleSearch:
         self.propagate(self.domains, range(len(self.orders)))
         self.solver = None
         self.budget_selectors = {}
+        self.prepared = {}
 
     def propagate(self, domains, changes):
         pending = deque(changes)
@@ -171,7 +179,7 @@ class BundleSearch:
         self.budget_selectors[key] = selector
         return selector
 
-    def solve(self, domains, free, budget, closures):
+    def solve(self, domains, free, budget, closures, effort):
         if self.solver is None:
             self.make_solver()
         assumptions = []
@@ -196,13 +204,31 @@ class BundleSearch:
                 self.literals[index][(allowed & -allowed).bit_length() - 1]
                 for index, allowed in closures.items()
             ])
-        if not self.solver.solve(assumptions=assumptions):
+        if effort is not None:
+            self.solver.conf_budget(effort)
+            satisfiable = self.solver.solve_limited(assumptions=assumptions, expect_interrupt=True)
+        else:
+            self.solver.conf_budget(-1)
+            satisfiable = self.solver.solve(assumptions=assumptions)
+        if satisfiable is None:
+            return UNRESOLVED
+        if not satisfiable:
             return None
         model = self.solver.get_model()
         return [next(1 << option for option, literal in enumerate(literals) if model[literal - 1] > 0)
                 for literals in self.literals]
 
-    def find(self, closing, prior, bought, budget):
+    def find(self, closing, prior, bought, budget, effort=None, prepared_only=False):
+        signature = query_signature(closing, prior)
+        prepared = self.prepared.get(signature, UNRESOLVED)
+        if prepared is None:
+            return None
+        if prepared is not UNRESOLVED:
+            cost = sum(order not in bought.get(name, ()) for name, order in prepared.items())
+            if cost <= budget:
+                return prepared
+        if prepared_only:
+            return UNRESOLVED
         domains = self.domains.copy()
         free = [1] * len(domains)
         changes = []
@@ -259,9 +285,19 @@ class BundleSearch:
                      for owner, target, restricted, relation in edges if owner == index)
         sufficient = any(preferred[index] & allowed for index, allowed in closures.items())
         affordable = sum(not choice & available for choice, available in zip(preferred, free)) <= budget
-        result = preferred if simple and sufficient and affordable else self.solve(domains, free, budget, closures)
-        if result is None:
-            return None
+        result = preferred if simple and sufficient and affordable else self.solve(domains, free, budget, closures, effort)
+        if result is None or result is UNRESOLVED:
+            return result
         return {name: self.orders[index][chosen.bit_length() - 1]
                 for index, (name, chosen) in enumerate(zip(self.names, result))
                 if chosen != 1 and name not in prior}
+
+    def prepare(self, closing, prior):
+        # An inconclusive scan-time probe leaves the ordinary search available.
+        signature = query_signature(closing, prior)
+        if signature not in self.prepared:
+            result = self.find(closing, prior, {}, len(self.names) - len(prior), effort=600)
+            if result is not UNRESOLVED:
+                if len(self.prepared) == 8:
+                    self.prepared.pop(next(iter(self.prepared)))
+                self.prepared[signature] = result
